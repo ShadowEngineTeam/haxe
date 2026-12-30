@@ -1,12 +1,13 @@
 #!/bin/bash
 # Makes libhaxe/out from libhaxe/sources and tests it. The arguments are for CMake.
+# BUILD_TARGET is "haxe" when a program can't be linked here.
 # TEST_RUNNER is the program that starts the test, or "none" when it can't run here.
 set -e
 cd "$(dirname "$0")"
 
 rm -rf build out
 ${CMAKE:-cmake} -S . -B build -DCMAKE_BUILD_TYPE=Release "$@"
-cmake --build build --config Release --parallel 4
+cmake --build build --config Release --parallel 4 --target "${BUILD_TARGET:-test}"
 
 mkdir out
 find build -maxdepth 2 \( -name 'libhaxe.a' -o -name 'haxe.lib' \) -exec cp {} out \;

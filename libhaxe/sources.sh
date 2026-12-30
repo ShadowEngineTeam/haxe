@@ -39,8 +39,12 @@ perl -pi -e 's/^#elif defined\(__MINGW64__\)/#elif !defined(__aarch64__) && defi
 # What the systems without an OCaml compiler don't have
 perl -pi -e '
 	s/^(#define HAS_(UNISTD|DIRENT|REWINDDIR|GETTIMEOFDAY|MKSTEMP|TRUNCATE) 1)/#ifndef _MSC_VER\n$1\n#endif/;
-	s/^(#define HAS_GETAUXVAL 1)/#ifndef __EMSCRIPTEN__\n$1\n#endif/;
-	s/^(#define HAS_(POSIX_SPAWN|SECURE_GETENV|__SECURE_GETENV) 1)/#ifndef __ANDROID__\n$1\n#endif/;
+	s/^(#define HAS_GETAUXVAL 1)/#if !defined(__EMSCRIPTEN__) && !defined(__APPLE__)\n$1\n#endif/;
+	s/^(#define HAS_POSIX_SPAWN 1)/#ifndef __ANDROID__\n$1\n#endif/;
+	s/^(#define HAS_(__)?SECURE_GETENV 1)/#if !defined(__ANDROID__) && !defined(__APPLE__)\n$1\n#endif/;
+	s/^(#define HAS_(DUP3|EXECVPE|GETHOSTBYNAME_R|GETHOSTBYADDR_R|PIPE2|ACCEPT4|STRTOD_L|HUGE_PAGES) .*)/#ifndef __APPLE__\n$1\n#endif/;
+	s/^(#define HAS_NANOSECOND_STAT 1)/#ifdef __APPLE__\n#define HAS_NANOSECOND_STAT 2\n#else\n$1\n#endif/;
+	s/^(#define HAS_LOCALE_H 1)/$1\n#ifdef __APPLE__\n#define HAS_XLOCALE_H 1\n#endif/;
 	s/^(#define HAS_SYSTEM 1)/#ifndef HAXE_IOS\n$1\n#endif/;
 ' $runtime/caml/s.h
 awk -f $runtime/gen_domain_state64_inc.awk $runtime/caml/domain_state.tbl > $runtime/domain_state64.inc

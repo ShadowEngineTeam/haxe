@@ -1,0 +1,22 @@
+# Builds for Apple systems on Linux, with Clang, LLD and an SDK. Needs APPLE_SDK (a folder) and APPLE_TARGET (like arm64-apple-macos12.0).
+set(CMAKE_TRY_COMPILE_PLATFORM_VARIABLES APPLE_SDK APPLE_TARGET)
+if(APPLE_TARGET MATCHES "simulator")
+	# The SDK of a device can't link programs for the simulator
+	set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+endif()
+if(APPLE_TARGET MATCHES "ios")
+	set(CMAKE_SYSTEM_NAME iOS)
+else()
+	set(CMAKE_SYSTEM_NAME Darwin)
+endif()
+string(REGEX REPLACE "-.*" "" CMAKE_OSX_ARCHITECTURES "${APPLE_TARGET}")
+set(CMAKE_SYSTEM_PROCESSOR "${CMAKE_OSX_ARCHITECTURES}")
+set(CMAKE_OSX_SYSROOT "${APPLE_SDK}")
+set(CMAKE_C_COMPILER clang)
+set(CMAKE_C_COMPILER_TARGET "${APPLE_TARGET}")
+set(CMAKE_AR llvm-ar CACHE STRING "")
+set(CMAKE_RANLIB llvm-ranlib CACHE STRING "")
+set(CMAKE_INSTALL_NAME_TOOL true CACHE STRING "")
+# The compiler of Xcode has this function
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,-U,___divdc3")
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)

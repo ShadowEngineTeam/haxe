@@ -122,61 +122,6 @@ jobs:
           name: libhaxe-linux-${{ matrix.arch }}
           path: libhaxe/out
 
-  mac:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            os: macos-26
-          - arch: x86_64
-            os: macos-15-intel
-    name: mac-${{ matrix.arch }}
-    runs-on: ${{ matrix.os }}
-    env:
-      MACOSX_DEPLOYMENT_TARGET: 12.0
-    steps:
-      - uses: actions/checkout@main
-        with:
-          submodules: recursive
-
-      - name: Install dependencies
-        run: |
-          set -ex
-          brew install opam pkg-config cmake || true
-          # Haxe itself needs these, libhaxe builds its own
-          git clone -q --depth 1 -b v2.28.9 https://github.com/Mbed-TLS/mbedtls $RUNNER_TEMP/mbedtls
-          sudo make -C $RUNNER_TEMP/mbedtls -j4 install DESTDIR=/usr/local
-          curl -fsSL https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.44/pcre2-10.44.tar.gz | tar xz -C $RUNNER_TEMP
-          (cd $RUNNER_TEMP/pcre2-10.44 && ./configure --disable-shared && sudo make -j4 install)
-          opam init -c ${{ env.OCAML_VERSION }}
-          opam pin add haxe . --no-action
-          # Only haxelib needs Neko
-          opam install conf-neko --fake
-          opam install haxe --deps-only --assume-depexts --keep-build-dir
-
-      - name: Make the sources
-        run: |
-          set -ex
-          eval $(opam env)
-          make -s STATICLINK=1 \
-            LIB_PARAMS='/usr/local/lib/libpcre2-8.a /usr/local/lib/libmbedtls.a /usr/local/lib/libmbedcrypto.a /usr/local/lib/libmbedx509.a -cclib -lz -cclib "-framework CoreFoundation" -cclib "-framework Security"' \
-            haxe
-          libhaxe/sources.sh
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sources-mac-${{ matrix.arch }}
-          path: libhaxe/sources
-
-      - name: Build and test
-        run: libhaxe/build.sh -DHAXE_NATIVE=ON
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: libhaxe-mac-${{ matrix.arch }}
-          path: libhaxe/out
-
   windows-mingw:
     strategy:
       fail-fast: false
@@ -249,9 +194,9 @@ jobs:
           opam switch create . --packages=ocaml-base-compiler.${{ env.OCAML_VERSION }}${{ matrix.ocaml }} --no-install
           eval $(opam env)
           export OCAMLPARAM='_,ccopt=-std=gnu17'
+          # Only haxelib needs Neko. The checks for the C libraries look for other MSYS2 packages, and libs/pcre2 is the one that's used.
+          sed -i '/"conf-\|"pcre2"/d' haxe.opam
           opam pin add haxe . --no-action --kind path
-          # Only haxelib needs Neko, and the others look for the MINGW64 packages instead of the UCRT64 ones
-          opam install conf-neko conf-pkg-config conf-zlib conf-libpcre2-8 --fake
           opam install haxe --deps-only --assume-depexts --keep-build-dir
           opam exec -- make -s -f Makefile.win -j"$(nproc)" STATICLINK=1 haxe
           opam exec -- bash libhaxe/sources.sh
@@ -368,39 +313,58 @@ jobs:
           name: libhaxe-android-arm64
           path: libhaxe/out
 
-  ios:
-    needs: mac
+  apple:
+    needs: linux
     if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
         include:
+          - name: mac-arm64
+            arch: arm64
+            target: arm64-apple-macos12.0
+          - name: mac-x86_64
+            arch: x86_64
+            target: x86_64-apple-macos12.0
           - name: ios-arm64
-            sdk: iphoneos
+            arch: arm64
+            target: arm64-apple-ios15.0
+          # The SDK is only for devices, which is enough for the headers
           - name: ios-simulator-arm64
-            sdk: iphonesimulator
+            arch: arm64
+            target: arm64-apple-ios15.0-simulator
+            build: haxe
     name: ${{ matrix.name }}
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@main
 
       - uses: actions/download-artifact@v4
         with:
-          name: sources-mac-arm64
+          name: sources-linux-${{ matrix.arch }}
           path: libhaxe/sources
 
-      - name: Start a simulator
-        if: matrix.sdk == 'iphonesimulator'
+      - name: Install dependencies
         run: |
           set -ex
-          xcrun simctl boot "$(xcrun simctl list devices available | grep -m1 iPhone | grep -oE '[0-9A-F-]{36}')"
-          echo "TEST_RUNNER=xcrun simctl spawn booted" >> $GITHUB_ENV
+          sudo apt-get update -qqy
+          sudo apt-get install -qqy clang lld llvm
+          command -v ld64.lld || sudo ln -s "$(command -v lld)" /usr/local/bin/ld64.lld
+          case "${{ matrix.name }}" in
+            mac-*)
+              curl -fsSL https://github.com/joseluisq/macosx-sdks/releases/download/15.5/MacOSX15.5.sdk.tar.xz | tar xJ -C $RUNNER_TEMP
+              echo "APPLE_SDK=$RUNNER_TEMP/MacOSX15.5.sdk" >> $GITHUB_ENV ;;
+            *)
+              git clone -q --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks $RUNNER_TEMP/sdks
+              git -C $RUNNER_TEMP/sdks sparse-checkout set iPhoneOS16.5.sdk
+              echo "APPLE_SDK=$RUNNER_TEMP/sdks/iPhoneOS16.5.sdk" >> $GITHUB_ENV ;;
+          esac
 
-      - name: Build and test
-        run: |
-          export TEST_RUNNER="${TEST_RUNNER:-none}"
-          libhaxe/build.sh -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=${{ matrix.sdk }} \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+      - name: Build
+        env:
+          TEST_RUNNER: none
+          BUILD_TARGET: ${{ matrix.build }}
+        run: libhaxe/build.sh -DCMAKE_TOOLCHAIN_FILE=apple.cmake -DAPPLE_SDK=$APPLE_SDK -DAPPLE_TARGET=${{ matrix.target }}
 
       - uses: actions/upload-artifact@v4
         with:

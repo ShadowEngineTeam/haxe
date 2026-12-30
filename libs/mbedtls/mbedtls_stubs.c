@@ -68,7 +68,7 @@ static struct custom_operations ctr_drbg_ops = {
 	.deserialize = custom_deserialize_default,
 };
 
-CAMLprim value ml_mbedtls_ctr_drbg_init(void) {
+CAMLprim value ml_mbedtls_ctr_drbg_init(value unit) {
 	CAMLparam0();
 	CAMLlocal1(obj);
 	obj = caml_alloc_custom(&ctr_drbg_ops, sizeof(mbedtls_ctr_drbg_context*), 0, 1);
@@ -108,7 +108,7 @@ static struct custom_operations entropy_ops = {
 	.deserialize = custom_deserialize_default,
 };
 
-CAMLprim value ml_mbedtls_entropy_init(void) {
+CAMLprim value ml_mbedtls_entropy_init(value unit) {
 	CAMLparam0();
 	CAMLlocal1(obj);
 	obj = caml_alloc_custom(&entropy_ops, sizeof(mbedtls_entropy_context*), 0, 1);
@@ -143,7 +143,7 @@ static struct custom_operations x509_crt_ops = {
 	.deserialize = custom_deserialize_default,
 };
 
-CAMLprim value ml_mbedtls_x509_crt_init(void) {
+CAMLprim value ml_mbedtls_x509_crt_init(value unit) {
 	CAMLparam0();
 	CAMLlocal1(obj);
 	obj = caml_alloc_custom(&x509_crt_ops, sizeof(mbedtls_x509_crt*), 0, 1);
@@ -346,7 +346,7 @@ static int verify_callback(void* param, mbedtls_x509_crt *crt, int depth, uint32
 }
 #endif
 
-CAMLprim value ml_mbedtls_ssl_config_init(void) {
+CAMLprim value ml_mbedtls_ssl_config_init(value unit) {
 	CAMLparam0();
 	CAMLlocal1(obj);
 	obj = caml_alloc_custom(&ssl_config_ops, sizeof(mbedtls_ssl_config*), 0, 1);
@@ -402,7 +402,7 @@ static struct custom_operations pk_context_ops = {
 	.deserialize = custom_deserialize_default,
 };
 
-CAMLprim value ml_mbedtls_pk_init(void) {
+CAMLprim value ml_mbedtls_pk_init(value unit) {
 	CAMLparam0();
 	CAMLlocal1(obj);
 	obj = caml_alloc_custom(&pk_context_ops, sizeof(mbedtls_pk_context*), 0, 1);
@@ -472,7 +472,7 @@ static struct custom_operations ssl_context_ops = {
 	.deserialize = custom_deserialize_default,
 };
 
-CAMLprim value ml_mbedtls_ssl_init(void) {
+CAMLprim value ml_mbedtls_ssl_init(value unit) {
 	CAMLparam0();
 	CAMLlocal1(obj);
 	obj = caml_alloc_custom(&ssl_context_ops, sizeof(mbedtls_ssl_context*), 0, 1);
@@ -578,7 +578,7 @@ CAMLprim value hx_cert_load_defaults(value certificate) {
 	}
 	#endif
 
-	#ifdef __APPLE__
+	#if defined(__APPLE__) && !defined(HAXE_IOS)
 	CFArrayRef certs;
 	if (SecTrustCopyAnchorCertificates(&certs) == errSecSuccess) {
 		CFIndex count = CFArrayGetCount(certs);

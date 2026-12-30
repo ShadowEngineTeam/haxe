@@ -487,7 +487,7 @@ CAMLprim value get_real_path( value path ) {
 #define TimeSpecToSeconds(ts) (double)ts.tv_sec + (double)ts.tv_nsec / 1000000000.0
 #endif
 
-CAMLprim value sys_time() {
+CAMLprim value sys_time(value unit) {
 #ifdef _WIN32
 #define EPOCH_DIFF	(134774*24*60*60.0)
 	static LARGE_INTEGER freq;
