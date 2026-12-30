@@ -185,10 +185,12 @@ jobs:
           - arch: x86_64
             system: UCRT64
             package: mingw-w64-ucrt-x86_64
+            libraries: mingw-w64-ucrt-x86_64-pcre2 mingw-w64-ucrt-x86_64-mbedtls
             ocaml: ""
           - arch: i686
             system: MINGW32
             package: mingw-w64-i686
+            libraries: ""
             ocaml: ",arch-x86_32,system-mingw"
     name: windows-${{ matrix.arch }}-mingw
     runs-on: windows-latest
@@ -209,9 +211,22 @@ jobs:
             ${{ matrix.package }}-toolchain
             ${{ matrix.package }}-cmake
             ${{ matrix.package }}-ninja
-            ${{ matrix.package }}-pcre2
-            ${{ matrix.package }}-mbedtls
             ${{ matrix.package }}-zlib
+            ${{ matrix.libraries }}
+
+      # MSYS2 doesn't have them for 32-bit anymore. Haxe itself needs them, libhaxe builds its own.
+      - name: Build pcre2 and mbedtls
+        if: matrix.arch == 'i686'
+        run: |
+          set -ex
+          curl -fsSL https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.44/pcre2-10.44.tar.gz | tar xz -C /tmp
+          curl -fsSL https://github.com/Mbed-TLS/mbedtls/archive/refs/tags/v2.28.9.tar.gz | tar xz -C /tmp
+          for library in pcre2-10.44 mbedtls-2.28.9; do
+            cmake -S /tmp/$library -B /tmp/$library/out -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$MINGW_PREFIX" \
+              -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DPCRE2_BUILD_TESTS=OFF -DPCRE2_BUILD_PCRE2GREP=OFF -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF
+            cmake --build /tmp/$library/out
+            cmake --install /tmp/$library/out
+          done
 
       # See windows64-build in main.yml for why each part is needed
       - name: Make the sources
