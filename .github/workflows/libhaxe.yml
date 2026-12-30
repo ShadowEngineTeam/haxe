@@ -179,21 +179,18 @@ jobs:
           set -ex
           curl -fsSL -o /usr/bin/opam.exe https://github.com/ocaml/opam/releases/download/2.3.0/opam-2.3.0-x86_64-windows.exe
           export OPAMCONFIRMLEVEL=unsafe-yes
-          mkdir -p /tmp/ccshim
-          for cc in gcc $MINGW_CHOST-gcc cc; do
-            printf '#!/bin/sh\nexec %s/bin/%s -std=gnu17 "$@"\n' "$MINGW_PREFIX" \
-              "$([ $cc = cc ] && echo gcc || echo $cc)" > "/tmp/ccshim/$cc"
-            chmod +x "/tmp/ccshim/$cc"
-          done
-          export PATH="/tmp/ccshim:$PATH"
-          export CFLAGS="-std=gnu17" CPATH="$MINGW_PREFIX/include" LIBRARY_PATH="$MINGW_PREFIX/lib"
+          # OCaml 4.14 needs an older C than the default of GCC 15. OCaml calls GCC and its own linker by itself, so GCC has to know it.
+          specs="$(dirname "$(gcc -print-libgcc-file-name)")/specs"
+          gcc -dumpspecs | sed '/^\*cc1:$/{n;s/$/ %{!std=*:%{!ansi:-std=gnu17}}/}' > /tmp/specs
+          mv /tmp/specs "$specs"
+          echo 'int check[__STDC_VERSION__ == 201710L ? 1 : -1];' | gcc -xc -c - -o /tmp/check.o
+          export CPATH="$MINGW_PREFIX/include" LIBRARY_PATH="$MINGW_PREFIX/lib"
           curl -fsSL https://cpanmin.us -o /tmp/cpanm
           perl /tmp/cpanm --notest IPC::System::Simple String::ShellQuote
           git config --global --add safe.directory "$PWD"
           opam init --bare --disable-sandboxing --cygwin-location="$(cygpath -w /)"
           opam switch create . --packages=ocaml-base-compiler.${{ env.OCAML_VERSION }}${{ matrix.ocaml }} --no-install
           eval $(opam env)
-          export OCAMLPARAM='_,ccopt=-std=gnu17'
           # Only haxelib needs Neko. The checks for the C libraries look for other MSYS2 packages, and libs/pcre2 is the one that's used.
           sed -i '/"conf-\|"pcre2"/d' haxe.opam
           opam pin add haxe . --no-action --kind path
@@ -289,16 +286,24 @@ jobs:
           path: libhaxe/out
 
   android:
-    needs: linux
+    needs: [linux, linux-32bit]
     if: ${{ !cancelled() }}
-    name: android-arm64
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            abi: arm64-v8a
+          - arch: armv7
+            abi: armeabi-v7a
+    name: android-${{ matrix.arch }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@main
 
       - uses: actions/download-artifact@v4
         with:
-          name: sources-linux-arm64
+          name: sources-linux-${{ matrix.arch }}
           path: libhaxe/sources
 
       - name: Build
@@ -306,11 +311,11 @@ jobs:
           TEST_RUNNER: none
         run: >-
           libhaxe/build.sh -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake
-          -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26
+          -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-26
 
       - uses: actions/upload-artifact@v4
         with:
-          name: libhaxe-android-arm64
+          name: libhaxe-android-${{ matrix.arch }}
           path: libhaxe/out
 
   apple:
