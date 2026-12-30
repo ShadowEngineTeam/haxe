@@ -10,9 +10,9 @@ rm -rf build out
 ${CMAKE:-cmake} -S . -B build -DCMAKE_BUILD_TYPE=Release "$@"
 cmake --build build --config Release --parallel 4 --target "${BUILD_TARGET:-test}"
 
-mkdir -p "out/$FOLDER"
+mkdir -p "out/lib/$FOLDER"
 library=$(find build -maxdepth 2 \( -name libhaxe.a -o -name haxe.lib \) | head -1)
-cp "$library" "out/$FOLDER/${FILE:-$(basename "$library")}"
+cp "$library" "out/lib/$FOLDER/${FILE:-$(basename "$library")}"
 cp libhaxe.h out
 ls -lR out
 
