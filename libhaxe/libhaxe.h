@@ -21,6 +21,8 @@ void haxe_init(void);
 /*
  * Compiles with the arguments of a .hxml file, gives 1 if it worked. *messages has the errors and warnings.
  *
+ * Editors can ask with "--display", the unsaved file goes after a \1 at the end.
+ *
  * Files are kept in memory to make the next builds faster. Projects with the same module names
  * are mixed up unless each has its own define, like "-D project=name".
  */

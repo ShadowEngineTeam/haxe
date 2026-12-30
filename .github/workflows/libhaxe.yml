@@ -104,9 +104,10 @@ jobs:
           opam pin add haxe . --no-action --kind path
           # Only haxelib needs Neko
           opam install conf-neko --fake
-          opam install haxe --deps-only --assume-depexts
+          opam install haxe --deps-only --assume-depexts --keep-build-dir
           opam exec -- make -s -f Makefile.win -j"$(nproc)" STATICLINK=1 haxe
           opam exec -- bash libhaxe/build.sh
+          opam exec -- bash libhaxe/sources.sh
 
       - name: Test
         run: libhaxe/test/run.sh
@@ -115,4 +116,105 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: libhaxe-windows-x86_64-mingw
+          path: libhaxe/out
+
+      - name: Upload sources
+        uses: actions/upload-artifact@v4
+        with:
+          name: libhaxe-windows-sources
+          path: libhaxe/sources
+
+  windows-msvc:
+    needs: windows-x86_64-mingw
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: windows-2022
+            cmake: -A x64 -DHAXE_NATIVE=ON
+          - arch: arm64
+            os: windows-11-arm
+            cmake: -A ARM64
+    name: windows-${{ matrix.arch }}-msvc
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@main
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: libhaxe-windows-sources
+          path: libhaxe/sources
+
+      - name: Build
+        run: |
+          cmake -S libhaxe -B build ${{ matrix.cmake }}
+          cmake --build build --config Release --parallel
+
+      - name: Test
+        working-directory: libhaxe/test
+        env:
+          HAXE_STD_PATH: ${{ github.workspace }}/std
+        run: |
+          ../../build/Release/test.exe
+          cmp good.cppia ../sources/good.cppia
+
+      - name: Collect
+        run: |
+          mkdir -p libhaxe/out
+          cp build/Release/haxe.lib libhaxe/libhaxe.h libhaxe/out
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libhaxe-windows-${{ matrix.arch }}-msvc
+          path: libhaxe/out
+
+  windows-arm64-mingw:
+    needs: windows-x86_64-mingw
+    runs-on: windows-11-arm
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@main
+
+      - name: Set up MSYS2 (CLANGARM64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANGARM64
+          update: true
+          install: >-
+            diffutils
+            mingw-w64-clang-aarch64-toolchain
+            mingw-w64-clang-aarch64-cmake
+            mingw-w64-clang-aarch64-ninja
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: libhaxe-windows-sources
+          path: libhaxe/sources
+
+      - name: Build
+        run: |
+          set -ex
+          cmake -S libhaxe -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          mkdir -p libhaxe/out
+          cp build/libhaxe.a libhaxe/libhaxe.h libhaxe/out
+
+      - name: Test
+        run: |
+          set -ex
+          cd libhaxe/test
+          HAXE_STD_PATH="$(cygpath -m "$PWD/../../std")" ../../build/test.exe
+          cmp good.cppia ../sources/good.cppia
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libhaxe-windows-arm64-mingw
           path: libhaxe/out

@@ -140,3 +140,4 @@ tests/misc/projects/Issue10863/error.log
 
 /libhaxe/out
 /libhaxe/test/*.cppia
+/libhaxe/sources

@@ -1,6 +1,6 @@
 (executable
 	(name haxe_embed)
 	(libraries haxe)
-	(modes object)
-	(link_flags (-noautolink))
+	(modes object (byte c))
+	(link_flags (-noautolink -without-runtime))
 )

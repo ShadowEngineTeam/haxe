@@ -27,5 +27,9 @@ int main(void)
 	check(broken, 0, "broken/Main.hx:5: characters 3-27 : String should be Int");
 	check(good, 1, "");
 	check("--class-path missing\nMain\n--cppia missing.cppia", 0, "Type not found : Main");
+	/* What editors ask, with code that isn't saved */
+	check("--class-path good\nMain\n--no-output\n--cppia none.cppia\n--display "
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"display/completion\",\"params\":{\"file\":\"good/Main.hx\",\"offset\":59,"
+		"\"wasAutoTriggered\":true,\"contents\":\"class Main { static function main() { var text = \\\"a\\\"; text. } }\"}}", 1, "toUpperCase");
 	return failed;
 }

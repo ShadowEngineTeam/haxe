@@ -17,7 +17,7 @@ chmod u+w haxe.o
 # The C parts of the OCaml libraries, then the C libraries
 {
 	find ../../../_build/default/libs -name 'lib*.a'
-	printf '%s\n' "$where"/lib{unix,threadsnat,camlstr}.a
+	printf '%s\n' "$where"/lib{unix,threadsnat,camlstr,asmrun}.a
 	for library in luv sha; do
 		ocamlfind query -r -format %d $library 2>/dev/null
 	done | tr -d '\r' | sort -u | while read -r folder; do
