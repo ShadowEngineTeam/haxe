@@ -102,8 +102,8 @@ jobs:
           eval $(opam env)
           export OCAMLPARAM='_,ccopt=-std=gnu17'
           opam pin add haxe . --no-action --kind path
-          # Only haxelib needs Neko
-          opam install conf-neko --fake
+          # Only haxelib needs Neko, and the others look for the MINGW64 packages instead of the UCRT64 ones
+          opam install conf-neko conf-pkg-config conf-zlib conf-libpcre2-8 --fake
           opam install haxe --deps-only --assume-depexts --keep-build-dir
           opam exec -- make -s -f Makefile.win -j"$(nproc)" STATICLINK=1 haxe
           opam exec -- bash libhaxe/build.sh
