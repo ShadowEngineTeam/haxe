@@ -193,13 +193,14 @@ jobs:
           set -ex
           curl -fsSL -o /usr/bin/opam.exe https://github.com/ocaml/opam/releases/download/2.3.0/opam-2.3.0-x86_64-windows.exe
           export OPAMCONFIRMLEVEL=unsafe-yes
-          # OCaml 4.14 needs an older C than the default of GCC 15. OCaml calls GCC and its own linker by itself, so GCC has to know it.
+          # OCaml 4.14 and its libraries need an older and less strict C than the default of GCC 15.
+          # OCaml calls GCC and its own linker by itself, so GCC has to know it.
           gcc --version | head -1
           command -v gcc
           specs="$(dirname "$(gcc -print-libgcc-file-name)")/specs"
-          gcc -dumpspecs | sed '/^\*cc1:$/{n;s/$/ %{!std=*:%{!ansi:-std=gnu17}}/}' > /tmp/specs
+          gcc -dumpspecs | sed '/^\*cc1:$/{n;s/$/ %{!std=*:%{!ansi:-std=gnu17}} -fpermissive/}' > /tmp/specs
           mv /tmp/specs "$specs"
-          echo 'int check[__STDC_VERSION__ == 201710L ? 1 : -1];' | gcc -xc -c - -o /tmp/check.o
+          echo 'int check[__STDC_VERSION__ == 201710L ? 1 : -1]; long *a; long long *b(void) { return a; }' | gcc -xc -c - -o /tmp/check.o
           export CPATH="$MINGW_PREFIX/include" LIBRARY_PATH="$MINGW_PREFIX/lib"
           curl -fsSL https://cpanmin.us -o /tmp/cpanm
           perl /tmp/cpanm --notest IPC::System::Simple String::ShellQuote

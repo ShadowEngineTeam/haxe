@@ -129,10 +129,14 @@ if(MSVC)
 	list(REMOVE_ITEM needs_io "${runtime}/extern.c")
 	set_property(SOURCE ${needs_io} APPEND PROPERTY COMPILE_OPTIONS /FIio.h)
 	set_property(SOURCE "${runtime}/floats.c" APPEND PROPERTY COMPILE_OPTIONS /FIlocale.h)
-	set_property(SOURCE ${ctypes} APPEND PROPERTY COMPILE_OPTIONS /FIcomplex.h)
+	set_property(SOURCE ${ctypes} "${HAXE_SOURCES}/luv/c_generated_functions.c" "${HAXE_SOURCES}/luv/helpers.c"
+		APPEND PROPERTY COMPILE_OPTIONS /FIcomplex.h)
 else()
 	# OCaml reads the header of a value with an index that overflows, newer versions of Clang break that without the last one
 	target_compile_options(haxe PRIVATE -w -fno-strict-aliasing -fno-strict-overflow)
+	# New versions of GCC and Clang are stricter than OCaml 4.14 and its libraries
+	target_compile_options(haxe PRIVATE $<$<COMPILE_LANGUAGE:C>:-std=gnu17 -Wno-incompatible-pointer-types -Wno-int-conversion
+		-Wno-implicit-function-declaration>)
 endif()
 
 add_executable(test test/test.c)
