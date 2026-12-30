@@ -194,6 +194,12 @@ jobs:
           # Only haxelib needs Neko. The checks for the C libraries look for other MSYS2 packages, and libs/pcre2 is the one that's used.
           sed -i '/"conf-\|"pcre2"/d' haxe.opam
           opam pin add haxe . --no-action --kind path
+          if [ "${{ matrix.arch }}" = i686 ]; then
+            # The check of opam only knows 64-bit, the step above installed it
+            mkdir /tmp/conf-libpcre2-8
+            printf 'opam-version: "2.0"\nversion: "2"\n' > /tmp/conf-libpcre2-8/opam
+            opam pin add conf-libpcre2-8 "$(cygpath -m /tmp/conf-libpcre2-8)" --kind path
+          fi
           opam install haxe --deps-only --assume-depexts --keep-build-dir
           opam exec -- make -s -f Makefile.win -j"$(nproc)" STATICLINK=1 haxe
           opam exec -- bash libhaxe/sources.sh
