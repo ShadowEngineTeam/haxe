@@ -138,6 +138,7 @@ src/compiler/version.ml
 tests/party
 tests/misc/projects/Issue10863/error.log
 
+/libhaxe/build
 /libhaxe/out
 /libhaxe/test/*.cppia
 /libhaxe/sources

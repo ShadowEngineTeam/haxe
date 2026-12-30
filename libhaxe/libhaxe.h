@@ -8,6 +8,9 @@
  *
  * Also needs these when linking:
  *   Linux:   -lm -ldl -lpthread
+ *   Android: -lm -ldl
+ *   Apple:   -framework CoreFoundation -framework CoreServices -framework Security
+ *   Web:     -pthread -fwasm-exceptions, and at least -sSTACK_SIZE=5MB
  *   Windows: -lws2_32 -lcrypt32 -lbcrypt -liphlpapi -luserenv -lpsapi -ldbghelp -lole32 -lshell32 -lversion
  */
 

@@ -1,8 +1,14 @@
-/* Run it in this folder. It leaves good.cppia to compare with the one of the haxe program. */
+/* Run it in this folder, or with the path of it. It leaves good.cppia to compare with the one of the haxe program. */
 #include "../libhaxe.h"
 
 #include <stdio.h>
 #include <string.h>
+#ifdef _WIN32
+#include <direct.h>
+#define chdir _chdir
+#else
+#include <unistd.h>
+#endif
 
 static int failed = 0;
 
@@ -17,10 +23,13 @@ static void check(const char *hxml, int works, const char *message)
 	haxe_free(messages);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
 	const char *good = "--class-path good\nMain\n-D project=good\n--cppia good.cppia";
 	const char *broken = "--class-path broken\nMain\n-D project=broken\n--cppia broken.cppia";
+
+	if (argc > 1 && chdir(argv[1]) != 0)
+		return 2;
 
 	haxe_init();
 	check(good, 1, "");

@@ -10,55 +10,187 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  linux-x86_64:
-    runs-on: ubuntu-22.04
+  # These have an OCaml compiler. The sources that they make are also for the jobs below.
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-22.04
+          - arch: arm64
+            os: ubuntu-22.04-arm
+    name: linux-${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@main
         with:
           submodules: recursive
-
-      - name: Cache opam
-        id: cache-opam
-        uses: actions/cache@v4
-        with:
-          path: ~/.opam/
-          key: libhaxe-${{ runner.os }}-${{ env.OCAML_VERSION }}-${{ hashFiles('./haxe.opam') }}
 
       - name: Install dependencies
         run: |
           set -ex
           sudo apt-get update -qqy
           sudo apt-get install -qqy bubblewrap libpcre2-dev zlib1g-dev libmbedtls-dev
-          curl -fsSL https://github.com/ocaml/opam/releases/download/2.3.0/opam-2.3.0-x86_64-linux -o $RUNNER_TEMP/opam
+          curl -fsSL https://github.com/ocaml/opam/releases/download/2.3.0/opam-2.3.0-${{ matrix.arch }}-linux -o $RUNNER_TEMP/opam
           sudo install $RUNNER_TEMP/opam /usr/local/bin/opam
-
-      - name: Install OCaml libraries
-        if: steps.cache-opam.outputs.cache-hit != 'true'
-        run: |
-          set -ex
           opam init -c ${{ env.OCAML_VERSION }}
           opam pin add haxe . --no-action
           # Only haxelib needs Neko
           opam install conf-neko --fake
-          opam install haxe --deps-only --assume-depexts
+          opam install haxe --deps-only --assume-depexts --keep-build-dir
 
-      - name: Build
+      - name: Make the sources
         run: |
           set -ex
           eval $(opam env)
           make -s -j`nproc` STATICLINK=1 haxe
-          libhaxe/build.sh
+          libhaxe/sources.sh
 
-      - name: Test
-        run: libhaxe/test/run.sh
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: libhaxe-linux-x86_64
+          name: sources-linux-${{ matrix.arch }}
+          path: libhaxe/sources
+
+      - name: Build and test
+        run: libhaxe/build.sh -DHAXE_NATIVE=ON
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libhaxe-linux-${{ matrix.arch }}
           path: libhaxe/out
 
-  windows-x86_64-mingw:
+  linux-32bit:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: i686
+            debian: i386
+            os: ubuntu-22.04
+          - arch: armv7
+            debian: armhf
+            os: ubuntu-22.04-arm
+    name: linux-${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@main
+        with:
+          submodules: recursive
+
+      # See linux-armv7-build in main.yml
+      - name: Set up the build root
+        run: |
+          set -ex
+          sudo apt-get update -qqy
+          sudo apt-get install -qqy qemu-user-static binfmt-support debootstrap
+          sudo debootstrap --arch=${{ matrix.debian }} --variant=buildd bookworm rootfs http://deb.debian.org/debian
+          sudo chroot rootfs env DEBIAN_FRONTEND=noninteractive apt-get install -qqy \
+            build-essential make patch unzip git ca-certificates curl \
+            opam m4 cmake pkg-config ocaml-nox rsync libpcre2-dev zlib1g-dev libmbedtls-dev
+          sudo mkdir -p rootfs/haxe
+          sudo mount --bind "$PWD" rootfs/haxe
+
+      - name: Make the sources
+        run: |
+          sudo chroot rootfs linux32 env OPAMYES=1 bash -ex -c '
+            cd /haxe
+            git config --global --add safe.directory /haxe
+            opam init --bare --disable-sandboxing
+            opam switch create system ocaml-system
+            eval $(opam env --switch=system)
+            mkdir -p /tmp/haxepin
+            cp haxe.opam /tmp/haxepin/
+            opam pin add haxe /tmp/haxepin --no-action --kind path
+            opam install conf-neko --fake
+            opam install haxe --deps-only --assume-depexts --keep-build-dir
+            make -s -j$(nproc) STATICLINK=1 haxe
+            libhaxe/sources.sh
+          '
+          sudo chown -R $USER libhaxe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sources-linux-${{ matrix.arch }}
+          path: libhaxe/sources
+
+      - name: Build and test
+        run: sudo chroot rootfs linux32 /haxe/libhaxe/build.sh -DHAXE_NATIVE=ON
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libhaxe-linux-${{ matrix.arch }}
+          path: libhaxe/out
+
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            os: macos-26
+          - arch: x86_64
+            os: macos-15-intel
+    name: mac-${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: 11.0
+    steps:
+      - uses: actions/checkout@main
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          set -ex
+          brew install opam pkg-config cmake || true
+          # Haxe itself needs these, libhaxe builds its own
+          git clone -q --depth 1 -b v2.28.9 https://github.com/Mbed-TLS/mbedtls $RUNNER_TEMP/mbedtls
+          sudo make -C $RUNNER_TEMP/mbedtls -j4 install DESTDIR=/usr/local
+          curl -fsSL https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.44/pcre2-10.44.tar.gz | tar xz -C $RUNNER_TEMP
+          (cd $RUNNER_TEMP/pcre2-10.44 && ./configure --disable-shared && sudo make -j4 install)
+          opam init -c ${{ env.OCAML_VERSION }}
+          opam pin add haxe . --no-action
+          # Only haxelib needs Neko
+          opam install conf-neko --fake
+          opam install haxe --deps-only --assume-depexts --keep-build-dir
+
+      - name: Make the sources
+        run: |
+          set -ex
+          eval $(opam env)
+          make -s STATICLINK=1 \
+            LIB_PARAMS='/usr/local/lib/libpcre2-8.a /usr/local/lib/libmbedtls.a /usr/local/lib/libmbedcrypto.a /usr/local/lib/libmbedx509.a -cclib -lz -cclib "-framework CoreFoundation" -cclib "-framework Security"' \
+            haxe
+          libhaxe/sources.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sources-mac-${{ matrix.arch }}
+          path: libhaxe/sources
+
+      - name: Build and test
+        run: libhaxe/build.sh -DHAXE_NATIVE=ON
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libhaxe-mac-${{ matrix.arch }}
+          path: libhaxe/out
+
+  windows-mingw:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            system: UCRT64
+            package: mingw-w64-ucrt-x86_64
+            ocaml: ""
+          - arch: i686
+            system: MINGW32
+            package: mingw-w64-i686
+            ocaml: ",arch-x86_32,system-mingw"
+    name: windows-${{ matrix.arch }}-mingw
     runs-on: windows-latest
     defaults:
       run:
@@ -68,37 +200,38 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Set up MSYS2 (UCRT64)
-        uses: msys2/setup-msys2@v2
+      - uses: msys2/setup-msys2@v2
         with:
-          msystem: UCRT64
+          msystem: ${{ matrix.system }}
           update: true
           install: >-
             git make patch diffutils tar curl unzip rsync m4 perl
-            mingw-w64-ucrt-x86_64-toolchain
-            mingw-w64-ucrt-x86_64-pcre2
-            mingw-w64-ucrt-x86_64-mbedtls
-            mingw-w64-ucrt-x86_64-zlib
+            ${{ matrix.package }}-toolchain
+            ${{ matrix.package }}-cmake
+            ${{ matrix.package }}-ninja
+            ${{ matrix.package }}-pcre2
+            ${{ matrix.package }}-mbedtls
+            ${{ matrix.package }}-zlib
 
       # See windows64-build in main.yml for why each part is needed
-      - name: Build
+      - name: Make the sources
         run: |
           set -ex
           curl -fsSL -o /usr/bin/opam.exe https://github.com/ocaml/opam/releases/download/2.3.0/opam-2.3.0-x86_64-windows.exe
           export OPAMCONFIRMLEVEL=unsafe-yes
           mkdir -p /tmp/ccshim
-          for cc in gcc x86_64-w64-mingw32-gcc cc; do
-            printf '#!/bin/sh\nexec /ucrt64/bin/%s -std=gnu17 "$@"\n' \
+          for cc in gcc $MINGW_CHOST-gcc cc; do
+            printf '#!/bin/sh\nexec %s/bin/%s -std=gnu17 "$@"\n' "$MINGW_PREFIX" \
               "$([ $cc = cc ] && echo gcc || echo $cc)" > "/tmp/ccshim/$cc"
             chmod +x "/tmp/ccshim/$cc"
           done
           export PATH="/tmp/ccshim:$PATH"
-          export CFLAGS="-std=gnu17" CPATH="/ucrt64/include" LIBRARY_PATH="/ucrt64/lib"
+          export CFLAGS="-std=gnu17" CPATH="$MINGW_PREFIX/include" LIBRARY_PATH="$MINGW_PREFIX/lib"
           curl -fsSL https://cpanmin.us -o /tmp/cpanm
           perl /tmp/cpanm --notest IPC::System::Simple String::ShellQuote
           git config --global --add safe.directory "$PWD"
           opam init --bare --disable-sandboxing --cygwin-location="$(cygpath -w /)"
-          opam switch create . ocaml-base-compiler.${{ env.OCAML_VERSION }} --no-install
+          opam switch create . --packages=ocaml-base-compiler.${{ env.OCAML_VERSION }}${{ matrix.ocaml }} --no-install
           eval $(opam env)
           export OCAMLPARAM='_,ccopt=-std=gnu17'
           opam pin add haxe . --no-action --kind path
@@ -106,35 +239,40 @@ jobs:
           opam install conf-neko conf-pkg-config conf-zlib conf-libpcre2-8 --fake
           opam install haxe --deps-only --assume-depexts --keep-build-dir
           opam exec -- make -s -f Makefile.win -j"$(nproc)" STATICLINK=1 haxe
-          opam exec -- bash libhaxe/build.sh
           opam exec -- bash libhaxe/sources.sh
 
-      - name: Test
-        run: libhaxe/test/run.sh
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: libhaxe-windows-x86_64-mingw
-          path: libhaxe/out
-
-      - name: Upload sources
-        uses: actions/upload-artifact@v4
-        with:
-          name: libhaxe-windows-sources
+          name: sources-windows-${{ matrix.arch }}
           path: libhaxe/sources
 
+      - name: Build and test
+        run: libhaxe/build.sh -G Ninja -DHAXE_NATIVE=ON
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libhaxe-windows-${{ matrix.arch }}-mingw
+          path: libhaxe/out
+
+  # OCaml doesn't support these, or not from here. They need the sources of the jobs above.
   windows-msvc:
-    needs: windows-x86_64-mingw
+    needs: windows-mingw
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: x86_64
             os: windows-2022
+            sources: x86_64
             cmake: -A x64 -DHAXE_NATIVE=ON
+          - arch: i686
+            os: windows-2022
+            sources: i686
+            cmake: -A Win32
           - arch: arm64
             os: windows-11-arm
+            sources: x86_64
             cmake: -A ARM64
     name: windows-${{ matrix.arch }}-msvc
     runs-on: ${{ matrix.os }}
@@ -146,35 +284,20 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: libhaxe-windows-sources
+          name: sources-windows-${{ matrix.sources }}
           path: libhaxe/sources
 
-      - name: Build
-        run: |
-          cmake -S libhaxe -B build ${{ matrix.cmake }}
-          cmake --build build --config Release --parallel
+      - name: Build and test
+        run: libhaxe/build.sh ${{ matrix.cmake }}
 
-      - name: Test
-        working-directory: libhaxe/test
-        env:
-          HAXE_STD_PATH: ${{ github.workspace }}/std
-        run: |
-          ../../build/Release/test.exe
-          cmp good.cppia ../sources/good.cppia
-
-      - name: Collect
-        run: |
-          mkdir -p libhaxe/out
-          cp build/Release/haxe.lib libhaxe/libhaxe.h libhaxe/out
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: libhaxe-windows-${{ matrix.arch }}-msvc
           path: libhaxe/out
 
   windows-arm64-mingw:
-    needs: windows-x86_64-mingw
+    needs: windows-mingw
+    if: ${{ !cancelled() }}
     runs-on: windows-11-arm
     defaults:
       run:
@@ -182,8 +305,7 @@ jobs:
     steps:
       - uses: actions/checkout@main
 
-      - name: Set up MSYS2 (CLANGARM64)
-        uses: msys2/setup-msys2@v2
+      - uses: msys2/setup-msys2@v2
         with:
           msystem: CLANGARM64
           update: true
@@ -195,26 +317,104 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: libhaxe-windows-sources
+          name: sources-windows-x86_64
+          path: libhaxe/sources
+
+      - name: Build and test
+        run: libhaxe/build.sh -G Ninja
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libhaxe-windows-arm64-mingw
+          path: libhaxe/out
+
+  android:
+    needs: linux
+    if: ${{ !cancelled() }}
+    name: android-arm64
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@main
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sources-linux-arm64
           path: libhaxe/sources
 
       - name: Build
-        run: |
-          set -ex
-          cmake -S libhaxe -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build
-          mkdir -p libhaxe/out
-          cp build/libhaxe.a libhaxe/libhaxe.h libhaxe/out
+        env:
+          TEST_RUNNER: none
+        run: >-
+          libhaxe/build.sh -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake
+          -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24
 
-      - name: Test
-        run: |
-          set -ex
-          cd libhaxe/test
-          HAXE_STD_PATH="$(cygpath -m "$PWD/../../std")" ../../build/test.exe
-          cmp good.cppia ../sources/good.cppia
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: libhaxe-windows-arm64-mingw
+          name: libhaxe-android-arm64
+          path: libhaxe/out
+
+  ios:
+    needs: mac
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ios-arm64
+            sdk: iphoneos
+          - name: ios-simulator-arm64
+            sdk: iphonesimulator
+    name: ${{ matrix.name }}
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@main
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sources-mac-arm64
+          path: libhaxe/sources
+
+      - name: Start a simulator
+        if: matrix.sdk == 'iphonesimulator'
+        run: |
+          set -ex
+          xcrun simctl boot "$(xcrun simctl list devices available | grep -m1 iPhone | grep -oE '[0-9A-F-]{36}')"
+          echo "TEST_RUNNER=xcrun simctl spawn booted" >> $GITHUB_ENV
+
+      - name: Build and test
+        run: |
+          export TEST_RUNNER="${TEST_RUNNER:-none}"
+          libhaxe/build.sh -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=${{ matrix.sdk }} \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libhaxe-${{ matrix.name }}
+          path: libhaxe/out
+
+  wasm32:
+    needs: linux-32bit
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-22.04
+    env:
+      EMSDK_VERSION: 7.0.1
+    steps:
+      - uses: actions/checkout@main
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sources-linux-i686
+          path: libhaxe/sources
+
+      - name: Build and test
+        run: |
+          git clone -q --depth 1 https://github.com/emscripten-core/emsdk $RUNNER_TEMP/emsdk
+          $RUNNER_TEMP/emsdk/emsdk install $EMSDK_VERSION
+          $RUNNER_TEMP/emsdk/emsdk activate $EMSDK_VERSION
+          source $RUNNER_TEMP/emsdk/emsdk_env.sh
+          CMAKE="emcmake cmake" TEST_RUNNER=node libhaxe/build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libhaxe-wasm32
           path: libhaxe/out

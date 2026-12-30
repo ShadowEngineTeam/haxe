@@ -1,6 +1,6 @@
 #!/bin/bash
-# Makes libhaxe/sources, for building libhaxe with CMake where there's no OCaml compiler.
-# Needs "make haxe" first, on the same system that the library is for, and luv installed with --keep-build-dir.
+# Makes libhaxe/sources, what CMake builds libhaxe from. Needs "make haxe" first, and luv installed with --keep-build-dir.
+# They only work for the same kind of system and the same amount of bits, but not only for the same processor.
 set -e
 cd "$(dirname "$0")/.."
 
@@ -11,12 +11,16 @@ temp=$out/temp
 rm -rf $out
 mkdir -p $temp $out/{ctypes,integers,sha,luv,ocaml/otherlibs}
 
-for package in ocaml-base-compiler ctypes integers sha luv; do
+opam source ocaml-base-compiler.$(ocamlfind ocamlc -version | tr -d '\r') --dir=$temp/ocaml-base-compiler
+for package in ctypes integers sha luv; do
 	opam source $package.$(opam list --installed --short --columns=version $package | tr -d '\r ') --dir=$temp/$package
 done
 
 cp _build/default/libhaxe/haxe_embed.exe.o $out/haxe.o
+chmod u+w $out/haxe.o
+strip -S $out/haxe.o
 cp _build/default/libhaxe/haxe_embed.bc.c $out/haxe.c
+ocamlfind ocamlc -config | tr -d '\r' | sed -n -E 's/^(architecture|model|system): (.*)/set(OCAML_\1 \2)/p' > $out/config.cmake
 cp $temp/ctypes/src/ctypes/*.{c,h} $out/ctypes
 cp $temp/integers/src/*.{c,h} $out/integers
 find $temp/sha -name '*.[ch]' -not -path '*test*' -exec cp {} $out/sha \;
@@ -31,9 +35,13 @@ cp "$(ocamlfind ocamlc -where | tr -d '\r')"/caml/*.h $runtime/caml
 sed -n -e '/^  /s/ \([A-Z]\)/ \&\&lbl_\1/gp' -e '/^}/q' $runtime/caml/instruct.h > $runtime/caml/jumptbl.h
 printf '#define OCAML_STDLIB_DIR T("ocaml")\n#define HOST "libhaxe"\n' > $runtime/build_config.h
 # This GCC function doesn't exist on ARM64 Windows
-sed -i 's/^#elif defined(__MINGW64__)/#elif !defined(__aarch64__) \&\& defined(__MINGW64__)/' $runtime/caml/fail.h
-# MSVC doesn't have these
-sed -i -E 's/^#define HAS_(UNISTD|DIRENT|REWINDDIR|GETTIMEOFDAY|MKSTEMP|TRUNCATE) 1/#ifndef _MSC_VER\n&\n#endif/' $runtime/caml/s.h
+perl -pi -e 's/^#elif defined\(__MINGW64__\)/#elif !defined(__aarch64__) && defined(__MINGW64__)/' $runtime/caml/fail.h
+# What the systems without an OCaml compiler don't have
+perl -pi -e '
+	s/^(#define HAS_(UNISTD|DIRENT|REWINDDIR|GETTIMEOFDAY|MKSTEMP|TRUNCATE) 1)/#ifndef _MSC_VER\n$1\n#endif/;
+	s/^(#define HAS_GETAUXVAL 1)/#ifndef __EMSCRIPTEN__\n$1\n#endif/;
+	s/^(#define HAS_SYSTEM 1)/#ifndef HAXE_IOS\n$1\n#endif/;
+' $runtime/caml/s.h
 awk -f $runtime/gen_domain_state64_inc.awk $runtime/caml/domain_state.tbl > $runtime/domain_state64.inc
 curl -fsSL https://raw.githubusercontent.com/ocaml/flexdll/0.43/flexdll.h -o $runtime/flexdll.h
 
