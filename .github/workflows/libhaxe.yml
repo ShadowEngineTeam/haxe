@@ -135,15 +135,17 @@ jobs:
         include:
           - arch: x86_64
             system: UCRT64
+            ocaml_system: MINGW64
             folder: Windows64
-            package: mingw-w64-ucrt-x86_64
-            libraries: mingw-w64-ucrt-x86_64-pcre2 mingw-w64-ucrt-x86_64-mbedtls
+            package: mingw-w64-x86_64
+            packages: mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
             ocaml: ""
           - arch: i686
             system: MINGW32
+            ocaml_system: MINGW32
             folder: Windows
             package: mingw-w64-i686
-            libraries: ""
+            packages: ""
             ocaml: ",arch-x86_32,system-mingw"
     name: windows-${{ matrix.arch }}-mingw
     runs-on: windows-latest
@@ -165,11 +167,12 @@ jobs:
             ${{ matrix.package }}-cmake
             ${{ matrix.package }}-ninja
             ${{ matrix.package }}-zlib
-            ${{ matrix.libraries }}
+            ${{ matrix.packages }}
 
-      # MSYS2 doesn't have them for 32-bit anymore. Haxe itself needs them, libhaxe builds its own.
+      # MSYS2 dropped them for 32-bit. Haxe itself needs them, libhaxe builds its own.
       - name: Build pcre2 and mbedtls
-        if: matrix.arch == 'i686'
+        env:
+          MSYSTEM: ${{ matrix.ocaml_system }}
         run: |
           set -ex
           curl -fsSL https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.44/pcre2-10.44.tar.gz | tar xz -C /tmp
@@ -182,12 +185,17 @@ jobs:
           done
 
       # See windows64-build in main.yml for why each part is needed
+      # OCaml only knows the GCC of this system, also for x64. Its own code works with every C runtime.
       - name: Make the sources
+        env:
+          MSYSTEM: ${{ matrix.ocaml_system }}
         run: |
           set -ex
           curl -fsSL -o /usr/bin/opam.exe https://github.com/ocaml/opam/releases/download/2.3.0/opam-2.3.0-x86_64-windows.exe
           export OPAMCONFIRMLEVEL=unsafe-yes
           # OCaml 4.14 needs an older C than the default of GCC 15. OCaml calls GCC and its own linker by itself, so GCC has to know it.
+          gcc --version | head -1
+          command -v gcc
           specs="$(dirname "$(gcc -print-libgcc-file-name)")/specs"
           gcc -dumpspecs | sed '/^\*cc1:$/{n;s/$/ %{!std=*:%{!ansi:-std=gnu17}}/}' > /tmp/specs
           mv /tmp/specs "$specs"

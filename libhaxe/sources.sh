@@ -46,7 +46,8 @@ perl -pi -e '
 	s/^(#define HAS_NANOSECOND_STAT 1)/#ifdef __APPLE__\n#define HAS_NANOSECOND_STAT 2\n#else\n$1\n#endif/;
 	s/^(#define HAS_LOCALE_H 1)/$1\n#ifdef __APPLE__\n#define HAS_XLOCALE_H 1\n#endif/;
 	s/^(#define HAS_SYSTEM 1)/#ifndef HAXE_IOS\n$1\n#endif/;
-' $runtime/caml/s.h
+	s/^(#define SUPPORTS_(ALIGNED_ATTRIBUTE|TREE_VECTORIZE) 1)/#ifndef _MSC_VER\n$1\n#endif/;
+' $runtime/caml/{s,m}.h
 awk -f $runtime/gen_domain_state64_inc.awk $runtime/caml/domain_state.tbl > $runtime/domain_state64.inc
 curl -fsSL https://raw.githubusercontent.com/ocaml/flexdll/0.43/flexdll.h -o $runtime/flexdll.h
 
@@ -56,6 +57,7 @@ done
 for file in $(tr -d '\r' < $out/ocaml/otherlibs/win32unix/Makefile | sed -n '/^UNIX_FILES/,/[^\\]$/p' | grep -o '[a-z0-9_]*\.c'); do
 	cp $out/ocaml/otherlibs/unix/$file $out/ocaml/otherlibs/win32unix
 done
+cp $out/ocaml/otherlibs/unix/{cst2constr,socketaddr}.h $out/ocaml/otherlibs/win32unix
 
 # What the test should make
 (cd libhaxe/test && HAXE_STD_PATH="${HAXE_STD_PATH:-$PWD/../../std}" ../../haxe --class-path good Main -D project=good --cppia ../sources/good.cppia)
