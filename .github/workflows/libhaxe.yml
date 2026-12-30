@@ -1,0 +1,118 @@
+name: libhaxe
+on: workflow_dispatch
+
+env:
+  OCAML_VERSION: 4.14.0
+  OPAMYES: 1
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-x86_64:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@main
+        with:
+          submodules: recursive
+
+      - name: Cache opam
+        id: cache-opam
+        uses: actions/cache@v4
+        with:
+          path: ~/.opam/
+          key: libhaxe-${{ runner.os }}-${{ env.OCAML_VERSION }}-${{ hashFiles('./haxe.opam') }}
+
+      - name: Install dependencies
+        run: |
+          set -ex
+          sudo apt-get update -qqy
+          sudo apt-get install -qqy bubblewrap libpcre2-dev zlib1g-dev libmbedtls-dev
+          curl -fsSL https://github.com/ocaml/opam/releases/download/2.3.0/opam-2.3.0-x86_64-linux -o $RUNNER_TEMP/opam
+          sudo install $RUNNER_TEMP/opam /usr/local/bin/opam
+
+      - name: Install OCaml libraries
+        if: steps.cache-opam.outputs.cache-hit != 'true'
+        run: |
+          set -ex
+          opam init -c ${{ env.OCAML_VERSION }}
+          opam pin add haxe . --no-action
+          # Only haxelib needs Neko
+          opam install conf-neko --fake
+          opam install haxe --deps-only --assume-depexts
+
+      - name: Build
+        run: |
+          set -ex
+          eval $(opam env)
+          make -s -j`nproc` STATICLINK=1 haxe
+          libhaxe/build.sh
+
+      - name: Test
+        run: libhaxe/test/run.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libhaxe-linux-x86_64
+          path: libhaxe/out
+
+  windows-x86_64-mingw:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@main
+        with:
+          submodules: recursive
+
+      - name: Set up MSYS2 (UCRT64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git make patch diffutils tar curl unzip rsync m4 perl
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-pcre2
+            mingw-w64-ucrt-x86_64-mbedtls
+            mingw-w64-ucrt-x86_64-zlib
+
+      # See windows64-build in main.yml for why each part is needed
+      - name: Build
+        run: |
+          set -ex
+          curl -fsSL -o /usr/bin/opam.exe https://github.com/ocaml/opam/releases/download/2.3.0/opam-2.3.0-x86_64-windows.exe
+          export OPAMCONFIRMLEVEL=unsafe-yes
+          mkdir -p /tmp/ccshim
+          for cc in gcc x86_64-w64-mingw32-gcc cc; do
+            printf '#!/bin/sh\nexec /ucrt64/bin/%s -std=gnu17 "$@"\n' \
+              "$([ $cc = cc ] && echo gcc || echo $cc)" > "/tmp/ccshim/$cc"
+            chmod +x "/tmp/ccshim/$cc"
+          done
+          export PATH="/tmp/ccshim:$PATH"
+          export CFLAGS="-std=gnu17" CPATH="/ucrt64/include" LIBRARY_PATH="/ucrt64/lib"
+          curl -fsSL https://cpanmin.us -o /tmp/cpanm
+          perl /tmp/cpanm --notest IPC::System::Simple String::ShellQuote
+          git config --global --add safe.directory "$PWD"
+          opam init --bare --disable-sandboxing --cygwin-location="$(cygpath -w /)"
+          opam switch create . ocaml-base-compiler.${{ env.OCAML_VERSION }} --no-install
+          eval $(opam env)
+          export OCAMLPARAM='_,ccopt=-std=gnu17'
+          opam pin add haxe . --no-action --kind path
+          # Only haxelib needs Neko
+          opam install conf-neko --fake
+          opam install haxe --deps-only --assume-depexts
+          opam exec -- make -s -f Makefile.win -j"$(nproc)" STATICLINK=1 haxe
+          opam exec -- bash libhaxe/build.sh
+
+      - name: Test
+        run: libhaxe/test/run.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libhaxe-windows-x86_64-mingw
+          path: libhaxe/out
