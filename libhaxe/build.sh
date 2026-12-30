@@ -1,5 +1,6 @@
 #!/bin/bash
 # Makes libhaxe/out from libhaxe/sources and tests it. The arguments are for CMake.
+# FOLDER is where the library goes in there, named like the ones of the ndlls of lime. FILE is its name when it needs another one.
 # BUILD_TARGET is "haxe" when a program can't be linked here.
 # TEST_RUNNER is the program that starts the test, or "none" when it can't run here.
 set -e
@@ -9,10 +10,11 @@ rm -rf build out
 ${CMAKE:-cmake} -S . -B build -DCMAKE_BUILD_TYPE=Release "$@"
 cmake --build build --config Release --parallel 4 --target "${BUILD_TARGET:-test}"
 
-mkdir out
-find build -maxdepth 2 \( -name 'libhaxe.a' -o -name 'haxe.lib' \) -exec cp {} out \;
+mkdir -p "out/$FOLDER"
+library=$(find build -maxdepth 2 \( -name libhaxe.a -o -name haxe.lib \) | head -1)
+cp "$library" "out/$FOLDER/${FILE:-$(basename "$library")}"
 cp libhaxe.h out
-ls -l out
+ls -lR out
 
 if [ "$TEST_RUNNER" != none ]; then
 	test=$(find build -maxdepth 2 -type f \( -name test -o -name test.exe -o -name test.js \) | head -1)

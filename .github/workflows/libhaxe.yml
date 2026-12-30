@@ -18,8 +18,10 @@ jobs:
         include:
           - arch: x86_64
             os: ubuntu-22.04
+            folder: Linux64
           - arch: arm64
             os: ubuntu-22.04-arm
+            folder: LinuxArm64
     name: linux-${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
     steps:
@@ -53,6 +55,8 @@ jobs:
           path: libhaxe/sources
 
       - name: Build and test
+        env:
+          FOLDER: ${{ matrix.folder }}
         run: libhaxe/build.sh -DHAXE_NATIVE=ON
 
       - uses: actions/upload-artifact@v4
@@ -67,9 +71,11 @@ jobs:
         include:
           - arch: i686
             debian: i386
+            folder: Linux
             os: ubuntu-22.04
           - arch: armv7
             debian: armhf
+            folder: LinuxArm
             os: ubuntu-22.04-arm
     name: linux-${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
@@ -115,7 +121,7 @@ jobs:
           path: libhaxe/sources
 
       - name: Build and test
-        run: sudo chroot rootfs linux32 /haxe/libhaxe/build.sh -DHAXE_NATIVE=ON
+        run: sudo chroot rootfs linux32 env FOLDER=${{ matrix.folder }} /haxe/libhaxe/build.sh -DHAXE_NATIVE=ON
 
       - uses: actions/upload-artifact@v4
         with:
@@ -129,11 +135,13 @@ jobs:
         include:
           - arch: x86_64
             system: UCRT64
+            folder: Windows64
             package: mingw-w64-ucrt-x86_64
             libraries: mingw-w64-ucrt-x86_64-pcre2 mingw-w64-ucrt-x86_64-mbedtls
             ocaml: ""
           - arch: i686
             system: MINGW32
+            folder: Windows
             package: mingw-w64-i686
             libraries: ""
             ocaml: ",arch-x86_32,system-mingw"
@@ -210,6 +218,8 @@ jobs:
           path: libhaxe/sources
 
       - name: Build and test
+        env:
+          FOLDER: ${{ matrix.folder }}
         run: libhaxe/build.sh -G Ninja -DHAXE_NATIVE=ON
 
       - uses: actions/upload-artifact@v4
@@ -229,14 +239,17 @@ jobs:
             os: windows-2022
             sources: x86_64
             cmake: -A x64 -DHAXE_NATIVE=ON
+            folder: Windows64
           - arch: i686
             os: windows-2022
             sources: i686
             cmake: -A Win32
+            folder: Windows
           - arch: arm64
             os: windows-11-arm
             sources: x86_64
             cmake: -A ARM64
+            folder: WindowsArm64
     name: windows-${{ matrix.arch }}-msvc
     runs-on: ${{ matrix.os }}
     defaults:
@@ -251,6 +264,8 @@ jobs:
           path: libhaxe/sources
 
       - name: Build and test
+        env:
+          FOLDER: ${{ matrix.folder }}
         run: libhaxe/build.sh ${{ matrix.cmake }}
 
       - uses: actions/upload-artifact@v4
@@ -284,6 +299,8 @@ jobs:
           path: libhaxe/sources
 
       - name: Build and test
+        env:
+          FOLDER: WindowsArm64
         run: libhaxe/build.sh -G Ninja
 
       - uses: actions/upload-artifact@v4
@@ -300,8 +317,10 @@ jobs:
         include:
           - arch: arm64
             abi: arm64-v8a
+            file: libhaxe-64.a
           - arch: armv7
             abi: armeabi-v7a
+            file: libhaxe-v7.a
     name: android-${{ matrix.arch }}
     runs-on: ubuntu-22.04
     steps:
@@ -315,6 +334,8 @@ jobs:
       - name: Build
         env:
           TEST_RUNNER: none
+          FOLDER: Android
+          FILE: ${{ matrix.file }}
         run: >-
           libhaxe/build.sh -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake
           -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-26
@@ -334,16 +355,22 @@ jobs:
           - name: mac-arm64
             arch: arm64
             target: arm64-apple-macos12.0
+            folder: MacArm64
           - name: mac-x86_64
             arch: x86_64
             target: x86_64-apple-macos12.0
+            folder: Mac64
           - name: ios-arm64
             arch: arm64
             target: arm64-apple-ios15.0
+            folder: iPhone
+            file: libhaxe.iphoneos-arm64.a
           # The SDK is only for devices, which is enough for the headers
           - name: ios-simulator-arm64
             arch: arm64
             target: arm64-apple-ios15.0-simulator
+            folder: iPhone
+            file: libhaxe.iphonesim-arm64.a
             build: haxe
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
@@ -374,6 +401,8 @@ jobs:
       - name: Build
         env:
           TEST_RUNNER: none
+          FOLDER: ${{ matrix.folder }}
+          FILE: ${{ matrix.file }}
           BUILD_TARGET: ${{ matrix.build }}
         run: libhaxe/build.sh -DCMAKE_TOOLCHAIN_FILE=apple.cmake -DAPPLE_SDK=$APPLE_SDK -DAPPLE_TARGET=${{ matrix.target }}
 
@@ -402,9 +431,20 @@ jobs:
           $RUNNER_TEMP/emsdk/emsdk install $EMSDK_VERSION
           $RUNNER_TEMP/emsdk/emsdk activate $EMSDK_VERSION
           source $RUNNER_TEMP/emsdk/emsdk_env.sh
-          CMAKE="emcmake cmake" TEST_RUNNER=node libhaxe/build.sh
+          FOLDER=Emscripten CMAKE="emcmake cmake" TEST_RUNNER=node libhaxe/build.sh
 
       - uses: actions/upload-artifact@v4
         with:
           name: libhaxe-wasm32
           path: libhaxe/out
+
+  # All of them together, for native/libhaxe of Shadow Code
+  merge:
+    needs: [linux, linux-32bit, windows-mingw, windows-msvc, windows-arm64-mingw, android, apple, wasm32]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/upload-artifact/merge@v4
+        with:
+          name: libhaxe
+          pattern: libhaxe-*

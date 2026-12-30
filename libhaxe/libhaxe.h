@@ -5,6 +5,7 @@
  * The Haxe compiler as a library. All of it has to be called from the same thread.
  *
  * The standard library is found like the haxe program does, set HAXE_STD_PATH if it isn't next to the program.
+ * That folder has to be called "std".
  *
  * Also needs these when linking:
  *   Linux:   -lm -ldl -lpthread

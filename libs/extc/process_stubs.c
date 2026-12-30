@@ -106,7 +106,7 @@ static void buffer_append_new( buffer b, const char *s, int len ) {
 	b->data = it;
 }
 
-EXTERN void buffer_append_sub( buffer b, const char *s, int len ) {
+static EXTERN void buffer_append_sub( buffer b, const char *s, int len ) {
 	stringitem it;
 	if( s == NULL || len <= 0 )
 		return;
@@ -128,13 +128,13 @@ EXTERN void buffer_append_sub( buffer b, const char *s, int len ) {
 	buffer_append_new(b,s,len);
 }
 
-EXTERN void buffer_append_str( buffer b, const char *s ) {
+static EXTERN void buffer_append_str( buffer b, const char *s ) {
 	if( s == NULL )
 		return;
 	buffer_append_sub(b,s,strlen(s));
 }
 
-EXTERN buffer alloc_buffer( const char *init ) {
+static EXTERN buffer alloc_buffer( const char *init ) {
 	buffer b = (buffer)malloc(sizeof(struct _buffer));
 	b->totlen = 0;
 	b->blen = 16;
@@ -144,7 +144,7 @@ EXTERN buffer alloc_buffer( const char *init ) {
 	return b;
 }
 
-EXTERN void buffer_append_char( buffer b, char c ) {
+static EXTERN void buffer_append_char( buffer b, char c ) {
 	stringitem it;
 	b->totlen++;
 	it = b->data;
@@ -155,7 +155,7 @@ EXTERN void buffer_append_char( buffer b, char c ) {
 	buffer_append_new(b,&c,1);
 }
 
-EXTERN char *buffer_to_string( buffer b ) {
+static EXTERN char *buffer_to_string( buffer b ) {
 	char *v = (char*)malloc(b->totlen + 1);
 	stringitem it = b->data;
 	char *s = v + b->totlen;
