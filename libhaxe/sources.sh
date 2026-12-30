@@ -40,6 +40,7 @@ perl -pi -e 's/^#elif defined\(__MINGW64__\)/#elif !defined(__aarch64__) && defi
 perl -pi -e '
 	s/^(#define HAS_(UNISTD|DIRENT|REWINDDIR|GETTIMEOFDAY|MKSTEMP|TRUNCATE) 1)/#ifndef _MSC_VER\n$1\n#endif/;
 	s/^(#define HAS_GETAUXVAL 1)/#ifndef __EMSCRIPTEN__\n$1\n#endif/;
+	s/^(#define HAS_(POSIX_SPAWN|SECURE_GETENV|__SECURE_GETENV) 1)/#ifndef __ANDROID__\n$1\n#endif/;
 	s/^(#define HAS_SYSTEM 1)/#ifndef HAXE_IOS\n$1\n#endif/;
 ' $runtime/caml/s.h
 awk -f $runtime/gen_domain_state64_inc.awk $runtime/caml/domain_state.tbl > $runtime/domain_state64.inc
